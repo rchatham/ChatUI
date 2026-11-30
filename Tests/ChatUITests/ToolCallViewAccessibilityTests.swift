@@ -16,6 +16,29 @@ import Testing
 @MainActor
 struct ToolCallViewAccessibilityTests {
 
+    @Test(arguments: [375.0, 800.0])
+    func composerAccessoryAndRichResultsRenderTogether(width: Double) throws {
+        let message = AccessibilityMessage(toolCalls: [ChatToolCall(
+            id: "fixture", name: "Fixture Tool", status: .success, result: "Synthetic raw result",
+            displayContent: .init(type: "fixture", json: "{}", summary: "Saved rich result")
+        )])
+        let service = AccessibilityMessageService(messages: [message])
+        let view = ChatView(messageService: service,
+            composerAccessory: { _ in AnyView(Text("Composer accessory").padding(8)) },
+            supplementaryContent: { _ in nil },
+            toolCallContent: { call in call.displayContent.map { AnyView(Text($0.summary ?? "")) } }
+        )
+        let hosted = AccessibilityHost(rootView: view, width: width, height: 420)
+        defer { hosted.close() }
+        let elements = hosted.elements(waitingFor: "Saved rich result")
+        #expect(elements.contains { $0.accessibleText == "Saved rich result" })
+        #expect(elements.contains { $0.accessibleText == "Composer accessory" })
+        let name = "composer-and-rich-result-\(Int(width))"
+        let reference = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("__Snapshots__/\(name).png")
+        try hosted.snapshot(name: name, reference: reference)
+    }
+
     @Test func pendingToolCallStartsCollapsed() throws {
         let message = AccessibilityMessage(
             uuid: uuid("00000000-0000-0000-0000-000000000001"),
@@ -653,7 +676,7 @@ private final class AccessibilityHost {
         window.contentView = nil
     }
 
-    func snapshot(name: String) throws {
+    func snapshot(name: String, reference: URL? = nil) throws {
         // AX values update before SwiftUI's disclosure animation is rendered.
         // Pump the run loop past the 0.2-second transition before caching pixels.
         let deadline = Date().addingTimeInterval(0.3)
@@ -670,6 +693,23 @@ private final class AccessibilityHost {
             ?? "/tmp/chatui-toolcall-screenshots", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try png.write(to: directory.appendingPathComponent("\(name).png"))
+        if let reference {
+            if ProcessInfo.processInfo.environment["CHATUI_RECORD_SNAPSHOTS"] == "1" {
+                try FileManager.default.createDirectory(at: reference.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try png.write(to: reference)
+                Issue.record("Recorded reference; rerun with recording disabled")
+            } else {
+                let expected = try #require(NSBitmapImageRep(data: Data(contentsOf: reference)))
+                let actual = try #require(NSBitmapImageRep(data: png))
+                #expect(actual.pixelsWide == expected.pixelsWide)
+                #expect(actual.pixelsHigh == expected.pixelsHigh)
+                #expect(actual.bytesPerRow == expected.bytesPerRow)
+                let expectedBytes = try #require(expected.bitmapData)
+                let actualBytes = try #require(actual.bitmapData)
+                #expect(Data(bytes: actualBytes, count: actual.bytesPerRow * actual.pixelsHigh)
+                    == Data(bytes: expectedBytes, count: expected.bytesPerRow * expected.pixelsHigh))
+            }
+        }
     }
 
     func press(label: String, waitingForValue expectedValue: String) throws {

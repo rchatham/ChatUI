@@ -13,7 +13,10 @@ public struct ChatView<MessageService: ChatMessageService>: View {
     private var _settingsView: (() -> AnyView)?
     private var _supplementaryContent: ((MessageService.ChatMessage) -> AnyView?)?
     private var _toolCallContent: ((ChatToolCall) -> AnyView?)?
+    private var _composerAccessory: ((ChatComposerContext) -> AnyView)? = nil
     private var voiceInputHandler: (any VoiceInputHandler)?
+    /// Height of the composer accessory, so the list can keep its last row in view.
+    @State private var composerAccessoryHeight: CGFloat = 0
 
     /// Creates a chat view without supplementary content.
     ///
@@ -82,6 +85,36 @@ public struct ChatView<MessageService: ChatMessageService>: View {
         self.init(title: title, messageService: messageService, settingsView: settingsView, voiceInputHandler: voiceInputHandler, supplementaryContent: supplementaryContent, toolCallContent: nil)
     }
 
+    /// Composes the accessory slot with persistent rich invocation results.
+    public init(
+        title: String? = nil,
+        messageService: MessageService,
+        settingsView: (() -> AnyView)? = nil,
+        voiceInputHandler: (any VoiceInputHandler)? = nil,
+        composerAccessory: ((ChatComposerContext) -> AnyView)?,
+        supplementaryContent: @escaping (MessageService.ChatMessage) -> AnyView?,
+        toolCallContent: ((ChatToolCall) -> AnyView?)?
+    ) {
+        self.init(title: title, messageService: messageService, settingsView: settingsView,
+                  voiceInputHandler: voiceInputHandler, supplementaryContent: supplementaryContent,
+                  toolCallContent: toolCallContent)
+        _composerAccessory = composerAccessory
+    }
+
+    /// Preserve the composer-accessory initializer's function-reference arity.
+    public init(
+        title: String? = nil,
+        messageService: MessageService,
+        settingsView: (() -> AnyView)? = nil,
+        voiceInputHandler: (any VoiceInputHandler)? = nil,
+        composerAccessory: ((ChatComposerContext) -> AnyView)?,
+        supplementaryContent: @escaping (MessageService.ChatMessage) -> AnyView?
+    ) {
+        self.init(title: title, messageService: messageService, settingsView: settingsView,
+                  voiceInputHandler: voiceInputHandler, composerAccessory: composerAccessory,
+                  supplementaryContent: supplementaryContent, toolCallContent: nil)
+    }
+
     /// Creates a chat view from a pre-built ViewModel.
     ///
     /// - Parameters:
@@ -113,8 +146,12 @@ public struct ChatView<MessageService: ChatMessageService>: View {
     var chatView: some View {
         VStack {
             messageList
-            messageComposerView
-                .invalidInputAlert(isPresented: $viewModel.showAlert)
+            // One child of the outer stack, so an empty accessory adds no spacing.
+            VStack(spacing: 0) {
+                composerAccessory
+                messageComposerView
+                    .invalidInputAlert(isPresented: $viewModel.showAlert)
+            }
         }
         .toolbar {
             if let settingsView = _settingsView?() {
@@ -134,8 +171,20 @@ public struct ChatView<MessageService: ChatMessageService>: View {
             viewModel: viewModel.messageListViewModel(),
             composerViewModel: viewModel.messageComposerViewModel(voiceInputHandler: voiceInputHandler),
             supplementaryContent: _supplementaryContent,
-            toolCallContent: _toolCallContent
+            toolCallContent: _toolCallContent,
+            composerAccessoryHeight: composerAccessoryHeight
         )
+    }
+
+    @ViewBuilder
+    var composerAccessory: some View {
+        if let accessory = _composerAccessory {
+            ComposerAccessoryHost(
+                composer: viewModel.messageComposerViewModel(voiceInputHandler: voiceInputHandler),
+                content: accessory
+            )
+            .onHeightChange { composerAccessoryHeight = $0 }
+        }
     }
 
     @ViewBuilder

@@ -202,6 +202,12 @@ import Testing
     _ = makeView(model, nil).body
 }
 
+@MainActor
+@Test func composerAccessoryInitializerRetainsFunctionReferenceCompatibility() {
+    let make: (String?, CompatSnapshotService, (() -> AnyView)?, (any VoiceInputHandler)?, ((ChatComposerContext) -> AnyView)?, @escaping (TestMessage) -> AnyView?) -> ChatView<CompatSnapshotService> = ChatView<CompatSnapshotService>.init(title:messageService:settingsView:voiceInputHandler:composerAccessory:supplementaryContent:)
+    _ = make("Compatibility", CompatSnapshotService(), nil, nil, { _ in AnyView(Text("Accessory")) }, { _ in nil }).body
+}
+
 private final class CompatSnapshotService: ChatMessageService, @unchecked Sendable {
     typealias ChatMessage = TestMessage
     @Published var chatMessages: [TestMessage] = [TestMessage(text: "hi")]
