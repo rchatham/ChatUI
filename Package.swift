@@ -23,7 +23,8 @@ let package = Package(
             name: "ChatUI"),
         .testTarget(
             name: "ChatUITests",
-            dependencies: ["ChatUI"]
+            dependencies: ["ChatUI"],
+            exclude: ["__Snapshots__"]
         ),
     ]
 )

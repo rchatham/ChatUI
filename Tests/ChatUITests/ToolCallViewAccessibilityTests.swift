@@ -16,6 +16,29 @@ import Testing
 @MainActor
 struct ToolCallViewAccessibilityTests {
 
+    @Test(arguments: [375.0, 800.0])
+    func composerAccessoryAndRichResultsRenderTogether(width: Double) throws {
+        let message = AccessibilityMessage(toolCalls: [ChatToolCall(
+            id: "fixture", name: "Fixture Tool", status: .success, result: "Synthetic raw result",
+            displayContent: .init(type: "fixture", json: "{}", summary: "Saved rich result")
+        )])
+        let service = AccessibilityMessageService(messages: [message])
+        let view = ChatView(messageService: service,
+            composerAccessory: { _ in AnyView(Text("Composer accessory").padding(8)) },
+            supplementaryContent: { _ in nil },
+            toolCallContent: { call in call.displayContent.map { AnyView(Text($0.summary ?? "")) } }
+        )
+        let hosted = AccessibilityHost(rootView: view, width: width, height: 420)
+        defer { hosted.close() }
+        let elements = hosted.elements(waitingFor: "Saved rich result")
+        #expect(elements.contains { $0.accessibleText == "Saved rich result" })
+        #expect(elements.contains { $0.accessibleText == "Composer accessory" })
+        let name = "composer-and-rich-result-\(Int(width))"
+        let reference = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("__Snapshots__/\(name).png")
+        try hosted.snapshot(name: name, reference: reference)
+    }
+
     @Test func pendingToolCallStartsCollapsed() throws {
         let message = AccessibilityMessage(
             uuid: uuid("00000000-0000-0000-0000-000000000001"),
@@ -181,6 +204,63 @@ struct ToolCallViewAccessibilityTests {
         #expect(elements.first { $0.accessibleText == "Tool Child A, Completed" }?.value as? String == "Collapsed")
         #expect(elements.first { $0.accessibleText == "Tool Child B, Completed" }?.value as? String == "Expanded")
         #expect(!elements.contains { $0.accessibleText == "A details" })
+    }
+
+    @Test(arguments: [375.0, 800.0])
+    func richResultsSurviveCoordinatedNestedDisclosure(width: Double) throws {
+        let messageID = uuid("00000000-0000-0000-0000-000000000008")
+        let first = ChatToolCall(
+            id: "child-a", name: "First", status: .success, result: "First raw output",
+            displayContent: .init(type: "test", json: "{}", summary: "First rich result")
+        )
+        let second = ChatToolCall(
+            id: "child-b", name: "Second", status: .success, result: "Second raw output",
+            displayContent: .init(type: "test", json: "{}", summary: "Second rich result")
+        )
+        let message = AccessibilityMessage(
+            uuid: messageID,
+            toolCalls: [ChatToolCall(
+                id: "parent", name: "Research", kind: .agent, status: .success,
+                children: [first, second],
+                displayContent: .init(type: "test", json: "{}", summary: "Research completed")
+            )]
+        )
+        let hosted = hostMessageList(
+            messages: [message], height: 520, width: CGFloat(width),
+            toolCallContent: { call in
+                guard let summary = call.displayContent?.summary else { return nil }
+                return AnyView(Text(summary))
+            }
+        )
+        defer { hosted.close() }
+
+        var elements = hosted.elements(waitingFor: "Research completed")
+        #expect(!elements.contains { $0.identifier == "message-bubble-\(messageID.uuidString)" })
+        #expect(!elements.contains { $0.accessibleText == "First rich result" })
+        try hosted.snapshot(name: "rich-coordinated-collapsed-\(Int(width))")
+
+        try hosted.click(blankRegionOfButton: "Agent Research, Completed", waitingForValue: "Expanded")
+        elements = hosted.elements(waitingFor: "Second rich result")
+        #expect(elements.contains { $0.accessibleText == "First rich result" })
+        #expect(elements.contains { $0.accessibleText == "Research completed" })
+        #expect(!elements.contains { $0.accessibleText == "First raw output" })
+        #expect(!elements.contains { $0.accessibleText == "Second raw output" })
+
+        try hosted.press(label: "Tool First, Completed", waitingForValue: "Expanded")
+        #expect(hosted.elements(waitingFor: "First raw output").contains { $0.accessibleText == "First raw output" })
+        try hosted.press(label: "Tool Second, Completed", waitingForValue: "Expanded")
+        elements = hosted.elements(waitingFor: "Second raw output")
+        #expect(elements.first { $0.accessibleText == "Tool First, Completed" }?.value as? String == "Collapsed")
+        #expect(elements.first { $0.accessibleText == "Agent Research, Completed" }?.value as? String == "Expanded")
+        #expect(!elements.contains { $0.accessibleText == "First raw output" })
+        #expect(elements.contains { $0.accessibleText == "First rich result" })
+        #expect(elements.contains { $0.accessibleText == "Second rich result" })
+        try hosted.snapshot(name: "rich-coordinated-nested-\(Int(width))")
+
+        try hosted.press(label: "Agent Research, Completed", waitingForValue: "Collapsed")
+        elements = hosted.elements(waitingFor: "Research completed")
+        #expect(!elements.contains { $0.accessibleText == "First rich result" })
+        #expect(elements.contains { $0.accessibleText == "Research completed" })
     }
 
     @Test func topLevelAccordionCoordinatesAcrossMessages() throws {
@@ -481,7 +561,9 @@ struct ToolCallViewAccessibilityTests {
 
     private func hostMessageList(
         messages: [AccessibilityMessage],
-        height: CGFloat = 320
+        height: CGFloat = 320,
+        width: CGFloat = 520,
+        toolCallContent: ((ChatToolCall) -> AnyView?)? = nil
     ) -> AccessibilityHost {
         NSApplication.shared.finishLaunching()
         enableInProcessAccessibilityHierarchy()
@@ -489,9 +571,10 @@ struct ToolCallViewAccessibilityTests {
         let view = MessageListView(
             viewModel: MessageListView<AccessibilityMessageService>.ViewModel(messageService: service),
             composerViewModel: MessageComposerView.ViewModel(messageService: service),
-            supplementaryContent: nil
+            supplementaryContent: nil,
+            toolCallContent: toolCallContent
         )
-        return AccessibilityHost(rootView: view, height: height)
+        return AccessibilityHost(rootView: view, width: width, height: height)
     }
 
     private func uuid(_ value: String) -> UUID {
@@ -573,7 +656,10 @@ private final class AccessibilityHost {
             _ = NSApplication.shared.perform(selector, with: NSNumber(value: true))
         }
 
-        host = NSHostingView(rootView: AnyView(rootView.frame(width: width, alignment: .leading)))
+        host = NSHostingView(rootView: AnyView(rootView
+            .frame(width: width, alignment: .leading)
+            .background(Color(nsColor: .windowBackgroundColor))))
+        host.appearance = NSAppearance(named: .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: host.frame,
@@ -588,6 +674,52 @@ private final class AccessibilityHost {
     func close() {
         window.orderOut(nil)
         window.contentView = nil
+    }
+
+    func snapshot(name: String, reference: URL? = nil) throws {
+        // AX values update before SwiftUI's disclosure animation is rendered.
+        // Pump the run loop past the 0.2-second transition before caching pixels.
+        let deadline = Date().addingTimeInterval(0.3)
+        while Date() < deadline {
+            _ = RunLoop.current.run(mode: .default, before: min(deadline, Date().addingTimeInterval(0.01)))
+        }
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        host.displayIfNeeded()
+        let bitmap: NSBitmapImageRep
+        if reference != nil {
+            // Comparison fixtures use a fixed Retina raster on every display.
+            bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil,
+                pixelsWide: Int(host.bounds.width) * 2, pixelsHigh: Int(host.bounds.height) * 2,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            bitmap.size = host.bounds.size
+        } else {
+            bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["RICH_RESULTS_ARTIFACT_DIR"]
+            ?? "/tmp/chatui-toolcall-screenshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try png.write(to: directory.appendingPathComponent("\(name).png"))
+        if let reference {
+            if ProcessInfo.processInfo.environment["CHATUI_RECORD_SNAPSHOTS"] == "1" {
+                try FileManager.default.createDirectory(at: reference.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try png.write(to: reference)
+                Issue.record("Recorded reference; rerun with recording disabled")
+            } else {
+                let expected = try #require(NSBitmapImageRep(data: Data(contentsOf: reference)))
+                let actual = try #require(NSBitmapImageRep(data: png))
+                #expect(actual.pixelsWide == expected.pixelsWide)
+                #expect(actual.pixelsHigh == expected.pixelsHigh)
+                #expect(actual.bytesPerRow == expected.bytesPerRow)
+                let expectedBytes = try #require(expected.bitmapData)
+                let actualBytes = try #require(actual.bitmapData)
+                #expect(Data(bytes: actualBytes, count: actual.bytesPerRow * actual.pixelsHigh)
+                    == Data(bytes: expectedBytes, count: expected.bytesPerRow * expected.pixelsHigh))
+            }
+        }
     }
 
     func press(label: String, waitingForValue expectedValue: String) throws {
