@@ -8,9 +8,10 @@ import SwiftUI
 
 /// A request from the response in flight for something the person types.
 ///
-/// While one is set on a ``ChatComposerController``, the composer offers Send during a
-/// response. Submitting hands the text to ``submit`` instead of starting a new send, and
-/// the response carries on.
+/// While one is set on a ``ChatComposerController``, the composer offers Send, during a
+/// response too. Submitting hands the text to ``submit`` instead of starting a new send, and
+/// the response carries on. Set one only while a response is really waiting on the person,
+/// and clear it once it is answered.
 public struct ChatPendingInput: Identifiable {
     /// Identifies the request, so a host can tell one from the next.
     public let id: String

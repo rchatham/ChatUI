@@ -472,7 +472,13 @@ extension MessageComposerView {
         var isMessageSending: Bool { sendState != .idle }
         var isComposerEditingDisabled: Bool { sendState == .establishing }
         /// Whether a submission now goes to ``pendingInput`` rather than starting a send.
-        var routesSubmissionToPendingInput: Bool { sendState == .streaming && pendingInput != nil }
+        ///
+        /// The host, not the composer, knows the response is waiting: a composer rebuilt while
+        /// the response runs (for example when its conversation gets an id on the first send)
+        /// is idle, yet what the person types still answers the open request.
+        var routesSubmissionToPendingInput: Bool {
+            pendingInput != nil && (sendState == .idle || sendState == .streaming)
+        }
 
         private let messageService: any ChatMessageService
         private var activeOperation: ChatSendOperation?

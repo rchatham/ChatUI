@@ -254,23 +254,27 @@ import Testing
             answers.append($0)
         }
         #expect(composer.pendingInput?.id == "ask-1", "The controller forwards requests to the composer")
-        #expect(!composer.routesSubmissionToPendingInput, "Only a response in flight can be waiting")
+        #expect(composer.routesSubmissionToPendingInput,
+                "A composer rebuilt mid-response is idle, but the host knows the response waits")
+        #expect(composer.submitPendingInput("answered while idle"))
+        #expect(service.sentMessages.isEmpty)
 
         let send = try #require(composer.startSending("question please"))
+        #expect(!composer.routesSubmissionToPendingInput, "Nothing is answered while a send establishes")
         service.establishCurrent()
         try await waitUntil { composer.sendState == .streaming }
 
         #expect(composer.routesSubmissionToPendingInput)
         #expect(!composer.submitPendingInput("  "))
         #expect(composer.submitPendingInput("my own answer"))
-        #expect(answers == ["my own answer"])
+        #expect(answers == ["answered while idle", "my own answer"])
         #expect(service.sentMessages == ["question please"], "Answering does not start a new send")
         #expect(composer.sendState == .streaming)
 
         controller.pendingInput = nil
         #expect(!composer.routesSubmissionToPendingInput)
         #expect(!composer.submitPendingInput("too late"))
-        #expect(answers == ["my own answer"])
+        #expect(answers == ["answered while idle", "my own answer"])
 
         service.finishCurrent()
         await send.value
