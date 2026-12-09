@@ -17,6 +17,7 @@ private let messageListKeyboardDidShow = Notification.Name("ChatUI.messageList.k
 struct MessageListView<MessageService: ChatMessageService>: View {
     @StateObject var viewModel: ViewModel
     @ObservedObject var composerViewModel: MessageComposerView.ViewModel
+    @Environment(\.chatUIStyle) private var style
     @State private var messageRevision = 0
     @State private var expandedToolCallRoute: ToolCallExpansionRoute?
     var supplementaryContent: ((MessageService.ChatMessage) -> AnyView?)?
@@ -34,7 +35,7 @@ struct MessageListView<MessageService: ChatMessageService>: View {
                 // rows, which scheduled another pass, so SwiftUI laid out the
                 // window again and again inside one frame and the app froze.
                 // An eager stack has no such cache. Hosts page long histories.
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: style.transcript.messageSpacing) {
                     ForEach(messages, id: \.uuid) { message in
                         MessageListRow(
                             message: message,
@@ -45,7 +46,7 @@ struct MessageListView<MessageService: ChatMessageService>: View {
                         )
                     }
                 }
-                .padding(16)
+                .padding(style.transcript.contentPadding)
             }
             .onAppear {
                 scrollToBottom(scrollProxy: scrollProxy)
