@@ -35,6 +35,7 @@ struct MessageComposerView: View {
     @ObservedObject var viewModel: ViewModel
     @FocusState var promptTextFieldIsActive: Bool
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.chatUIStyle) private var style
 
     // Local UI state (not duplicating handler state)
     @State private var localInput: String = "" // Local state for TextField to bypass binding issues
@@ -54,7 +55,9 @@ struct MessageComposerView: View {
             }
 
             VStack(spacing: 0) {
-                Divider()
+                if style.composer.showsTopDivider {
+                    Divider()
+                }
                 HStack(spacing: 12) {
                 // Keep the microphone in its configured position. While responding,
                 // a right-side microphone yields its space to Stop rather than moving.
@@ -92,12 +95,15 @@ struct MessageComposerView: View {
                 }
             }
             .padding(8)
-            .background(inputBackgroundColor)
-            .clipShape(RoundedRectangle(cornerRadius: 30))
-            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            .chatComposerBackground(style.composer, colorScheme: colorScheme)
             .overlay {
-                RoundedRectangle(cornerRadius: 30)
-                    .stroke(isRecording ? Color.red.opacity(0.8) : (colorScheme == .dark ? .white.opacity(0.6) : .black.opacity(0.3)), lineWidth: isRecording ? 2 : 1)
+                RoundedRectangle(cornerRadius: style.composer.cornerRadius)
+                    .stroke(
+                        isRecording
+                            ? Color.red.opacity(0.8)
+                            : (style.composer.stroke?.resolve(in: colorScheme) ?? .clear),
+                        lineWidth: isRecording ? 2 : style.composer.strokeWidth
+                    )
             }
             .padding(8)
             }
@@ -172,7 +178,7 @@ struct MessageComposerView: View {
     }
 
     var textInputField: some View {
-        TextField("Enter your prompt", text: editableInput, axis: .vertical)
+        TextField(style.composer.placeholder, text: editableInput, axis: .vertical)
             .id(textFieldId) // Force TextField recreation when id changes to sync with binding
             .accessibilityIdentifier("chat.promptInput")
             .textFieldStyle(.plain)
@@ -206,7 +212,7 @@ struct MessageComposerView: View {
             } else {
                 Image(systemName: "stop.circle.fill")
                     .font(.system(size: 24))
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(style.composer.stopTint ?? .accentColor)
             }
         }
         .accessibilityIdentifier("chat.stopButton")
@@ -221,8 +227,8 @@ struct MessageComposerView: View {
                 .font(.system(size: 24))
                 .foregroundColor(
                     localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? .gray.opacity(0.5)
-                    : viewModel.showAlert ? .orange : .accentColor
+                    ? style.composer.sendDisabledTint
+                    : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
                 )
         }
         .accessibilityIdentifier("chat.sendButton")
@@ -301,18 +307,6 @@ struct MessageComposerView: View {
                 return
             }
         }
-    }
-
-    private var inputBackgroundColor: Color {
-#if os(iOS)
-        return colorScheme == .dark
-        ? Color.black.opacity(0.3)
-        : Color.white.opacity(0.9)
-#else
-        return colorScheme == .dark
-        ? Color.black.opacity(0.3)
-        : Color.black.opacity(0.15)
-#endif
     }
 
     private var popupBackgroundColor: Color {

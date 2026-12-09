@@ -75,6 +75,7 @@ ChatUI/
 │       ├── ChatUI.swift            # Module entry point (stub)
 │       ├── ChatMessageService.swift # Core protocols and data types
 │       ├── ChatView.swift          # Top-level view + ViewModel
+│       ├── ChatUIStyle.swift       # Host-set look: bubbles, transcript, composer, tool cards
 │       ├── CollapsibleMessageView.swift
 │       ├── MessageComposerView.swift
 │       ├── MessageListView.swift
@@ -169,6 +170,15 @@ ChatUI/
       @MainActor public class ViewModel: ObservableObject { ... }
   }
   ```
+
+### Styling
+
+- A host changes ChatUI's look through `ChatUIStyle` (`.chatUIStyle(_:)`) and the avatar slot
+  (`.chatMessageAvatar(_:)`), never by editing a literal in a view.
+- `ChatUIStyle.default` is ChatUI's own look. A new property must default to what the view
+  drew before the property existed; `ChatUIStyleTests` pins those values and
+  `ChatUIDefaultLookSnapshotTests` renders the default look for comparing commits.
+- Keep the style app-agnostic: it holds colors, fonts, and metrics, not a host's brand.
 
 ### Error Handling
 

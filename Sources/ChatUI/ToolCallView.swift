@@ -52,6 +52,7 @@ struct ToolCallExpansionRoute: Hashable {
 
 struct ToolCallView: View {
     let toolCall: ChatToolCall
+    @Environment(\.chatUIStyle) private var style
     @State private var standaloneIsExpanded: Bool
     private let route: ToolCallExpansionRoute?
     private let expandedRoute: Binding<ToolCallExpansionRoute?>?
@@ -197,7 +198,7 @@ struct ToolCallView: View {
                 .accessibilityHidden(true)
             Image(systemName: toolCall.kind.iconName)
                 .font(.subheadline)
-                .foregroundStyle(toolCall.kind.iconTint)
+                .foregroundStyle(toolCall.kind.iconTint(in: style.toolCall))
             Text(toolCall.name)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
@@ -219,11 +220,11 @@ struct ToolCallView: View {
         if toolCall.status == .pending {
             ProgressView()
                 .controlSize(.small)
-                .tint(toolCall.status.tint)
+                .tint(toolCall.status.tint(in: style.toolCall))
         } else {
             Image(systemName: toolCall.status.symbolName)
                 .font(.subheadline)
-                .foregroundStyle(toolCall.status.tint)
+                .foregroundStyle(toolCall.status.tint(in: style.toolCall))
         }
     }
 
@@ -271,11 +272,11 @@ private extension ChatToolCall.Status {
         case .failure: "exclamationmark.triangle.fill"
         }
     }
-    var tint: Color {
+    func tint(in style: ChatUIStyle.ToolCall) -> Color {
         switch self {
         case .pending: .secondary
-        case .success: .green
-        case .failure: .red
+        case .success: style.successTint
+        case .failure: style.failureTint
         }
     }
 }
@@ -287,10 +288,10 @@ private extension ChatToolCall.Kind {
         case .agent: "person.crop.circle.badge.checkmark"
         }
     }
-    var iconTint: Color {
+    func iconTint(in style: ChatUIStyle.ToolCall) -> Color {
         switch self {
         case .tool: .secondary
-        case .agent: .accentColor
+        case .agent: style.agentTint ?? .accentColor
         }
     }
     var accessibilityLabel: String {
