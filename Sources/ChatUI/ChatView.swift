@@ -14,6 +14,7 @@ public struct ChatView<MessageService: ChatMessageService>: View {
     private var _supplementaryContent: ((MessageService.ChatMessage) -> AnyView?)?
     private var _composerAccessory: ((ChatComposerContext) -> AnyView)?
     private var voiceInputHandler: (any VoiceInputHandler)?
+    private var composerController: ChatComposerController?
     /// Height of the composer accessory, so the list can keep its last row in view.
     @State private var composerAccessoryHeight: CGFloat = 0
 
@@ -29,6 +30,8 @@ public struct ChatView<MessageService: ChatMessageService>: View {
     ///   - composerAccessory: A view placed directly above the composer, between it and the
     ///     message list. It receives the composer's current state, so it can react to the
     ///     person typing. Return a view with no content to take no space.
+    ///   - composerController: Lets views outside the composer send prompts and answer a
+    ///     response that waits on the person. See ``ChatComposerController``.
     ///   - supplementaryContent: Extra content shown beneath a message row.
     public init(
         title: String? = nil,
@@ -36,6 +39,7 @@ public struct ChatView<MessageService: ChatMessageService>: View {
         settingsView: (() -> AnyView)? = nil,
         voiceInputHandler: (any VoiceInputHandler)? = nil,
         composerAccessory: ((ChatComposerContext) -> AnyView)? = nil,
+        composerController: ChatComposerController? = nil,
         supplementaryContent: @escaping (MessageService.ChatMessage) -> AnyView?
     ) {
         _viewModel = StateObject(wrappedValue: ViewModel(title: title, messageService: messageService))
@@ -43,6 +47,7 @@ public struct ChatView<MessageService: ChatMessageService>: View {
         _supplementaryContent = supplementaryContent
         _composerAccessory = composerAccessory
         self.voiceInputHandler = voiceInputHandler
+        self.composerController = composerController
     }
 
     public init(viewModel: ViewModel, voiceInputHandler: (any VoiceInputHandler)? = nil) {
@@ -80,6 +85,9 @@ public struct ChatView<MessageService: ChatMessageService>: View {
         #if os(iOS)
         .dismissKeyboardOnSwipe()
         #endif
+        .onAppear {
+            composerController?.attach(viewModel.messageComposerViewModel(voiceInputHandler: voiceInputHandler))
+        }
     }
 
     @ViewBuilder

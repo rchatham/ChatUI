@@ -221,6 +221,71 @@ import Testing
 }
 
 @MainActor
+@Suite struct ChatComposerControllerTests {
+    @Test func sendsThroughTheComposerAndMirrorsItsState() async throws {
+        let service = LifecycleMessageService()
+        let composer = MessageComposerView.ViewModel(messageService: service)
+        let controller = ChatComposerController()
+        #expect(!controller.send("before attach"), "An unattached controller sends nothing")
+
+        controller.attach(composer)
+        composer.input = "a draft the person is still writing"
+        #expect(!controller.send("   "), "Blank text is not sent")
+        #expect(controller.send("suggested prompt"))
+        #expect(service.sentMessages == ["suggested prompt"])
+        #expect(composer.input == "a draft the person is still writing", "The draft is left alone")
+        try await waitUntil { controller.isSending }
+
+        #expect(!controller.send("second"), "Only one send at a time, like the Send button")
+        #expect(service.sentMessages == ["suggested prompt"])
+
+        service.establishCurrent()
+        service.finishCurrent()
+        try await waitUntil { !controller.isSending }
+    }
+
+    @Test func typedTextAnswersAPendingRequestWithoutStartingASend() async throws {
+        let service = LifecycleMessageService()
+        let composer = MessageComposerView.ViewModel(messageService: service)
+        let controller = ChatComposerController()
+        controller.attach(composer)
+        var answers: [String] = []
+        controller.pendingInput = ChatPendingInput(id: "ask-1", placeholder: "Or type an answer") {
+            answers.append($0)
+        }
+        #expect(composer.pendingInput?.id == "ask-1", "The controller forwards requests to the composer")
+        #expect(!composer.routesSubmissionToPendingInput, "Only a response in flight can be waiting")
+
+        let send = try #require(composer.startSending("question please"))
+        service.establishCurrent()
+        try await waitUntil { composer.sendState == .streaming }
+
+        #expect(composer.routesSubmissionToPendingInput)
+        #expect(!composer.submitPendingInput("  "))
+        #expect(composer.submitPendingInput("my own answer"))
+        #expect(answers == ["my own answer"])
+        #expect(service.sentMessages == ["question please"], "Answering does not start a new send")
+        #expect(composer.sendState == .streaming)
+
+        controller.pendingInput = nil
+        #expect(!composer.routesSubmissionToPendingInput)
+        #expect(!composer.submitPendingInput("too late"))
+        #expect(answers == ["my own answer"])
+
+        service.finishCurrent()
+        await send.value
+    }
+
+    @Test func aRequestSetBeforeAttachingReachesTheComposer() {
+        let composer = MessageComposerView.ViewModel(messageService: LifecycleMessageService())
+        let controller = ChatComposerController()
+        controller.pendingInput = ChatPendingInput(id: "early") { _ in }
+        controller.attach(composer)
+        #expect(composer.pendingInput?.id == "early")
+    }
+}
+
+@MainActor
 private func waitUntil(
     _ condition: @escaping @MainActor () -> Bool
 ) async throws {

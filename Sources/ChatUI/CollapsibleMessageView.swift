@@ -14,6 +14,7 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.chatUIStyle) private var style
     @Environment(\.chatMessageAvatar) private var avatar
+    @Environment(\.chatHiddenToolCallNames) private var hiddenToolCallNames
     @State private var isExpanded = false
     /// A reply inside a thread. It is already indented under its parent, so it gets no avatar.
     private let isNested: Bool
@@ -33,7 +34,17 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
     }
 
     var isHidden: Bool {
-        !hasText && message.toolCalls.isEmpty && message.childChatMessages.isEmpty
+        !hasText && visibleToolCalls.isEmpty && message.childChatMessages.isEmpty
+    }
+
+    /// The calls this hierarchy shows; hosts can hide calls they render themselves.
+    private var visibleToolCalls: [ChatToolCall] {
+        Self.visibleToolCalls(message.toolCalls, hiding: hiddenToolCallNames)
+    }
+
+    static func visibleToolCalls(_ calls: [ChatToolCall], hiding names: Set<String>) -> [ChatToolCall] {
+        guard !names.isEmpty else { return calls }
+        return calls.filter { !names.contains($0.name) }
     }
 
     private var hasText: Bool {
@@ -53,9 +64,9 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
                     messageBubble
                 }
 
-                if !message.toolCalls.isEmpty {
+                if !visibleToolCalls.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { index, toolCall in
+                        ForEach(Array(visibleToolCalls.enumerated()), id: \.offset) { index, toolCall in
                             ToolCallView(
                                 toolCall: toolCall,
                                 route: ToolCallExpansionRoute(
