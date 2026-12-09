@@ -54,6 +54,7 @@ struct ChatUIStyleTests {
         #expect(style.composer.sendTint == nil)
         #expect(style.composer.sendDisabledTint == .gray.opacity(0.5))
         #expect(style.composer.stopTint == nil)
+        #expect(style.composer.actionButton == .symbol)
 
         #expect(style.toolCall.successTint == .green)
         #expect(style.toolCall.failureTint == .red)
@@ -125,7 +126,9 @@ struct ChatUIStyleTests {
         style.composer.background = .color(surface)
         style.composer.stroke = line
         style.composer.showsTopDivider = false
-        style.composer.sendDisabledTint = .mint
+        style.composer.sendDisabledTint = .mint.opacity(0.5)
+        style.composer.sendTint = .mint
+        style.composer.actionButton = .filled(cornerRadius: 10, glyph: .white)
         style.toolCall.successTint = .mint
         style.toolCall.failureTint = .orange
         style.toolCall.agentTint = .indigo

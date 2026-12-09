@@ -210,9 +210,12 @@ struct MessageComposerView: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Image(systemName: "stop.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(style.composer.stopTint ?? .accentColor)
+                ChatComposerActionLabel(
+                    style: style.composer.actionButton,
+                    symbol: "stop.circle.fill",
+                    glyph: "stop.fill",
+                    tint: style.composer.stopTint ?? .accentColor
+                )
             }
         }
         .accessibilityIdentifier("chat.stopButton")
@@ -223,13 +226,14 @@ struct MessageComposerView: View {
 
     var sendButton: some View {
         Button(action: submitButtonTapped) {
-            Image(systemName: viewModel.showAlert ? "exclamationmark.triangle.fill" : "arrow.up.circle.fill")
-                .font(.system(size: 24))
-                .foregroundColor(
-                    localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ChatComposerActionLabel(
+                style: style.composer.actionButton,
+                symbol: viewModel.showAlert ? "exclamationmark.triangle.fill" : "arrow.up.circle.fill",
+                glyph: viewModel.showAlert ? "exclamationmark" : "arrow.up",
+                tint: localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? style.composer.sendDisabledTint
                     : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
-                )
+            )
         }
         .accessibilityIdentifier("chat.sendButton")
         .buttonStyle(BorderlessButtonStyle())

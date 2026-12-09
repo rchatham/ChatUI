@@ -205,6 +205,8 @@ extension ChatUIStyle {
         public var sendDisabledTint: Color
         /// The Stop button. `nil` uses the accent color.
         public var stopTint: Color?
+        /// How Send and Stop are drawn. The tints above color them either way.
+        public var actionButton: ActionButton
 
         public init(
             placeholder: String = "Enter your prompt",
@@ -215,7 +217,8 @@ extension ChatUIStyle {
             showsTopDivider: Bool = true,
             sendTint: Color? = nil,
             sendDisabledTint: Color = .gray.opacity(0.5),
-            stopTint: Color? = nil
+            stopTint: Color? = nil,
+            actionButton: ActionButton = .symbol
         ) {
             self.placeholder = placeholder
             self.cornerRadius = cornerRadius
@@ -226,6 +229,20 @@ extension ChatUIStyle {
             self.sendTint = sendTint
             self.sendDisabledTint = sendDisabledTint
             self.stopTint = stopTint
+            self.actionButton = actionButton
+        }
+
+        /// The shape of the Send and Stop buttons.
+        public enum ActionButton: Equatable, Sendable {
+            /// A circled SF Symbol in the button's tint: ChatUI's own look.
+            case symbol
+            /// A plain glyph on a filled shape in the button's tint.
+            ///
+            /// - Parameters:
+            ///   - cornerRadius: Half of `size` or more draws a circle.
+            ///   - size: The side of the shape, in points.
+            ///   - glyph: The color of the arrow or stop square.
+            case filled(cornerRadius: CGFloat, size: CGFloat = 32, glyph: Color)
         }
 
         public static var defaultBackgroundColor: AdaptiveColor {
@@ -291,6 +308,31 @@ extension View {
 }
 
 // MARK: - Drawing
+
+/// The face of the Send or Stop button.
+struct ChatComposerActionLabel: View {
+    let style: ChatUIStyle.Composer.ActionButton
+    /// The circled symbol drawn by ``ChatUIStyle/Composer/ActionButton/symbol``.
+    let symbol: String
+    /// The bare glyph drawn on the shape by ``ChatUIStyle/Composer/ActionButton/filled(cornerRadius:size:glyph:)``.
+    let glyph: String
+    let tint: Color
+
+    var body: some View {
+        switch style {
+        case .symbol:
+            Image(systemName: symbol)
+                .font(.system(size: 24))
+                .foregroundColor(tint)
+        case let .filled(cornerRadius, size, glyphColor):
+            Image(systemName: glyph)
+                .font(.system(size: size * 0.45, weight: .semibold))
+                .foregroundColor(glyphColor)
+                .frame(width: size, height: size)
+                .background(tint, in: RoundedRectangle(cornerRadius: min(cornerRadius, size / 2)))
+        }
+    }
+}
 
 extension View {
     /// Clips to the bubble's corners and draws its border.
