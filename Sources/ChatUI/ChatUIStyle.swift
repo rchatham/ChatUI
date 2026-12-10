@@ -264,6 +264,10 @@ private struct ChatMessageAvatarKey: EnvironmentKey {
     static let defaultValue: ChatMessageAvatar? = nil
 }
 
+private struct ChatHiddenToolCallNamesKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
 extension EnvironmentValues {
     public var chatUIStyle: ChatUIStyle {
         get { self[ChatUIStyleKey.self] }
@@ -273,6 +277,11 @@ extension EnvironmentValues {
     var chatMessageAvatar: ChatMessageAvatar? {
         get { self[ChatMessageAvatarKey.self] }
         set { self[ChatMessageAvatarKey.self] = newValue }
+    }
+
+    var chatHiddenToolCallNames: Set<String> {
+        get { self[ChatHiddenToolCallNamesKey.self] }
+        set { self[ChatHiddenToolCallNamesKey.self] = newValue }
     }
 }
 
@@ -287,6 +296,12 @@ extension View {
     /// Return `nil` for a role that should have none. Replies inside a thread never get one.
     public func chatMessageAvatar(_ avatar: @escaping ChatMessageAvatar) -> some View {
         environment(\.chatMessageAvatar, avatar)
+    }
+
+    /// Leaves tool calls with these names out of the message rows, for calls the host
+    /// presents itself (for example in `supplementaryContent`). Nothing is hidden by default.
+    public func chatHidesToolCalls(named names: Set<String>) -> some View {
+        environment(\.chatHiddenToolCallNames, names)
     }
 }
 

@@ -69,7 +69,12 @@ struct MessageComposerView: View {
 
                 textInputField
 
-                if viewModel.sendState == .streaming {
+                if viewModel.routesSubmissionToPendingInput, hasDraft {
+                    // The response is waiting on the person: what they type answers it.
+                    sendButton
+                        .padding(.trailing, 4)
+                        .transition(.opacity)
+                } else if viewModel.sendState == .streaming {
                     operationButton
                         .padding(.trailing, 4)
                         .transition(.opacity)
@@ -178,7 +183,7 @@ struct MessageComposerView: View {
     }
 
     var textInputField: some View {
-        TextField(style.composer.placeholder, text: editableInput, axis: .vertical)
+        TextField(viewModel.pendingInput?.placeholder ?? style.composer.placeholder, text: editableInput, axis: .vertical)
             .id(textFieldId) // Force TextField recreation when id changes to sync with binding
             .accessibilityIdentifier("chat.promptInput")
             .textFieldStyle(.plain)
@@ -226,7 +231,7 @@ struct MessageComposerView: View {
             Image(systemName: viewModel.showAlert ? "exclamationmark.triangle.fill" : "arrow.up.circle.fill")
                 .font(.system(size: 24))
                 .foregroundColor(
-                    localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    !hasDraft
                     ? style.composer.sendDisabledTint
                     : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
                 )
@@ -235,8 +240,8 @@ struct MessageComposerView: View {
         .buttonStyle(BorderlessButtonStyle())
         .accessibilityLabel("Send")
         .disabled(
-            viewModel.isMessageSending ||
-            localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            (viewModel.isMessageSending && !viewModel.routesSubmissionToPendingInput) ||
+            !hasDraft
         )
     }
 
@@ -418,8 +423,19 @@ struct MessageComposerView: View {
         }
     }
 
+    private var hasDraft: Bool {
+        !localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func submitButtonTapped() {
         let sentText = localInput
+        if viewModel.routesSubmissionToPendingInput {
+            if viewModel.submitPendingInput(sentText) {
+                localInput = ""
+                viewModel.input = ""
+            }
+            return
+        }
         guard !viewModel.isMessageSending,
               !sentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
@@ -450,8 +466,13 @@ extension MessageComposerView {
         /// Whether the prompt field has keyboard focus. Mirrored from the view's `FocusState`.
         @Published var isInputFocused: Bool = false
 
+        /// Set by the host while the response in flight waits on typed input.
+        @Published var pendingInput: ChatPendingInput?
+
         var isMessageSending: Bool { sendState != .idle }
         var isComposerEditingDisabled: Bool { sendState == .establishing }
+        /// Whether a submission now goes to ``pendingInput`` rather than starting a send.
+        var routesSubmissionToPendingInput: Bool { sendState == .streaming && pendingInput != nil }
 
         private let messageService: any ChatMessageService
         private var activeOperation: ChatSendOperation?
@@ -496,6 +517,19 @@ extension MessageComposerView {
             return Task { await monitor(operation) }
         }
 
+        /// Hands `text` to the open ``pendingInput``.
+        ///
+        /// - Returns: `false` when no request is open or the text is blank.
+        @discardableResult
+        func submitPendingInput(_ text: String) -> Bool {
+            guard routesSubmissionToPendingInput,
+                  let pendingInput,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return false }
+            pendingInput.submit(text)
+            return true
+        }
+
         func retry(messageID: UUID) async {
             guard sendState == .idle else { return }
             do {
@@ -504,6 +538,21 @@ extension MessageComposerView {
             } catch {
                 handleError(error)
             }
+        }
+
+        /// Takes over a send still in flight on the composer this one replaces, as when a host
+        /// rebuilds its `ChatView` mid-response, so Stop and the busy state carry over.
+        /// The previous composer lets go of the send, so only this one reports how it ends.
+        func adoptSend(from previous: ViewModel) {
+            guard previous !== self, sendState == .idle,
+                  let operation = previous.activeOperation, previous.sendState != .idle
+            else { return }
+            let state = previous.sendState
+            previous.activeOperation = nil
+            previous.sendState = .idle
+            activeOperation = operation
+            sendState = state
+            Task { await monitor(operation) }
         }
 
         func stopSending() {
@@ -538,6 +587,8 @@ extension MessageComposerView {
             } catch is CancellationError {
                 // Stop is an expected terminal state; retain any partial response.
             } catch {
+                // A composer that handed the send to its replacement leaves the error to it.
+                guard activeOperation?.id == operation.id else { return }
                 let hasInlineFailure = operation.messageID.flatMap { messageID in
                     messageService.chatMessages.first(where: { $0.uuid == messageID })?.sendFailure
                 } != nil
