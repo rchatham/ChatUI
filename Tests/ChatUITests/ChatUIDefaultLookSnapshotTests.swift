@@ -124,12 +124,21 @@ final class StyleSnapshotMessage: ChatMessageInfo, @unchecked Sendable {
     let isUser: Bool
     let isAssistant: Bool
     var isAgentEvent: Bool { !isUser && !isAssistant }
+    /// Only set by tests of multi-assistant chats; older commits ignore it.
+    let author: ChatMessageAuthor?
 
-    init(text: String?, toolCalls: [ChatToolCall] = [], isUser: Bool = true, isAssistant: Bool? = nil) {
+    init(
+        text: String?,
+        toolCalls: [ChatToolCall] = [],
+        isUser: Bool = true,
+        isAssistant: Bool? = nil,
+        author: ChatMessageAuthor? = nil
+    ) {
         self.text = text
         self.toolCalls = toolCalls
         self.isUser = isUser
         self.isAssistant = isAssistant ?? !isUser
+        self.author = author
     }
 
     static func == (lhs: StyleSnapshotMessage, rhs: StyleSnapshotMessage) -> Bool {

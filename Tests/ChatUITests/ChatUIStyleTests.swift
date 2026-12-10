@@ -88,6 +88,66 @@ struct ChatUIStyleTests {
 
     // MARK: - Renders for review
 
+    @Test func messagesHaveNoAuthorByDefault() {
+        /// Declares only what predates authors, so `author` comes from the protocol's default.
+        final class Plain: ChatMessageInfo, @unchecked Sendable {
+            let uuid = UUID()
+            var id: UUID { uuid }
+            let text: String? = "Hi"
+            var childChatMessages: [Plain] { [] }
+            let isUser = false
+            let isAssistant = true
+            let isAgentEvent = false
+            static func == (lhs: Plain, rhs: Plain) -> Bool { lhs.uuid == rhs.uuid }
+            func hash(into hasher: inout Hasher) { hasher.combine(uuid) }
+        }
+        #expect(Plain().author == nil)
+        #expect(ChatUIStyle.default.transcript.authorNameFont == .caption)
+        #expect(ChatUIStyle.default.transcript.authorNameColor == AdaptiveColor(.secondary))
+    }
+
+    @Test func authorsAreCodable() throws {
+        let author = ChatMessageAuthor(id: "bot-1", name: "Researcher")
+        let decoded = try JSONDecoder().decode(ChatMessageAuthor.self, from: JSONEncoder().encode(author))
+        #expect(decoded == author)
+    }
+
+    /// Two assistants in one conversation: each reply is named and has its own avatar.
+    @Test func renderGroupChatLight() throws {
+        try StyleSnapshot.render(groupChat, name: "group-light", colorScheme: .light, height: 200)
+    }
+
+    @Test func renderGroupChatDark() throws {
+        try StyleSnapshot.render(groupChat, name: "group-dark", colorScheme: .dark, height: 200)
+    }
+
+    private var groupChat: some View {
+        let planner = ChatMessageAuthor(id: "planner", name: "Planner")
+        let chef = ChatMessageAuthor(id: "chef", name: "Chef")
+        let service = StyleSnapshotMessageService(messages: [
+            StyleSnapshotMessage(text: "@Planner @Chef dinner for six on Friday?"),
+            StyleSnapshotMessage(text: "Friday at 7 works; nobody has a conflict.", isUser: false, author: planner),
+            StyleSnapshotMessage(text: "A make-ahead lasagna and a green salad.", isUser: false, author: chef),
+        ])
+        let composer = MessageComposerView.ViewModel(messageService: service)
+        return VStack(alignment: .leading) {
+            ForEach(service.chatMessages, id: \.uuid) { message in
+                MessageListRow(message: message, composerViewModel: composer, supplementaryContent: { _ in nil })
+            }
+        }
+        .padding(16)
+        .chatMessageAuthorAvatar { role, author in
+            guard role == .assistant, let author else { return nil }
+            return AnyView(
+                Text(author.name.prefix(1))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(author.id == "chef" ? Color.orange : Color.teal, in: Circle())
+            )
+        }
+    }
+
     @Test func renderCustomStyleLight() throws {
         try StyleSnapshot.render(customChat, name: "custom-light", colorScheme: .light)
     }

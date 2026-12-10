@@ -127,6 +127,19 @@ public enum ChatMessageServiceError: Error, Equatable {
     case retryUnsupported
 }
 
+/// Who wrote a message, for conversations where more than one assistant replies.
+public struct ChatMessageAuthor: Hashable, Codable, Sendable {
+    /// Stable across launches, so hosts can look the author up again.
+    public var id: String
+    /// Shown above the author's messages.
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
 public protocol ChatMessageInfo: Sendable, ObservableObject, Identifiable, Hashable where ID == UUID {
     var uuid: UUID { get }
     var text: String? { get }
@@ -144,6 +157,9 @@ public protocol ChatMessageInfo: Sendable, ObservableObject, Identifiable, Hasha
     var wasResponseStopped: Bool { get }
     /// The prompt that produced this assistant or agent message, when known.
     var responseToMessageID: UUID? { get }
+    /// Who wrote this message. `nil` for the user and for a conversation's only assistant;
+    /// set it when several assistants share a conversation, and ChatUI names each one.
+    var author: ChatMessageAuthor? { get }
 }
 
 public extension ChatMessageInfo {
@@ -153,6 +169,7 @@ public extension ChatMessageInfo {
     var sendFailure: ChatSendFailure? { nil }
     var wasResponseStopped: Bool { false }
     var responseToMessageID: UUID? { nil }
+    var author: ChatMessageAuthor? { nil }
 }
 
 public protocol ChatMessageService: Sendable, ObservableObject {
