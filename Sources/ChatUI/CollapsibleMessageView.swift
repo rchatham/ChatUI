@@ -110,11 +110,18 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
 
     var messageView: some View {
         let bubble = style.bubble(for: message.chatMessageRole)
-        let avatarView = isNested ? nil : avatar?(message.chatMessageRole)
+        let avatarView = isNested ? nil : avatar?(message.chatMessageRole, message.author)
         return HStack(alignment: avatarView == nil ? .center : .bottom) {
             if message.isUser { Spacer(minLength: bubble.minimumOppositeSpacing) }
             if !message.isUser, let avatarView { avatarView }
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 2) {
+                if !message.isUser, !isNested, let author = message.author {
+                    Text(author.name)
+                        .font(style.transcript.authorNameFont)
+                        .foregroundColor(style.transcript.authorNameColor.resolve(in: colorScheme))
+                        .padding(.leading, 4)
+                        .accessibilityIdentifier("message-author-\(message.uuid.uuidString)")
+                }
                 HStack {
                     if !message.childChatMessages.isEmpty {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")

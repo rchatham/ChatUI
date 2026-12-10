@@ -175,10 +175,20 @@ extension ChatUIStyle {
         public var contentPadding: CGFloat
         /// The space between messages. `nil` keeps the system's default stack spacing.
         public var messageSpacing: CGFloat?
+        /// The name above a message that has an author.
+        public var authorNameFont: Font
+        public var authorNameColor: AdaptiveColor
 
-        public init(contentPadding: CGFloat = 16, messageSpacing: CGFloat? = nil) {
+        public init(
+            contentPadding: CGFloat = 16,
+            messageSpacing: CGFloat? = nil,
+            authorNameFont: Font = .caption,
+            authorNameColor: AdaptiveColor = AdaptiveColor(.secondary)
+        ) {
             self.contentPadding = contentPadding
             self.messageSpacing = messageSpacing
+            self.authorNameFont = authorNameFont
+            self.authorNameColor = authorNameColor
         }
     }
 
@@ -260,8 +270,11 @@ private struct ChatUIStyleKey: EnvironmentKey {
 /// Builds the view shown beside a message's bubble, or `nil` for none.
 public typealias ChatMessageAvatar = @MainActor @Sendable (ChatMessageRole) -> AnyView?
 
+/// Builds the view shown beside a message's bubble from its role and author, or `nil` for none.
+public typealias ChatMessageAuthorAvatar = @MainActor @Sendable (ChatMessageRole, ChatMessageAuthor?) -> AnyView?
+
 private struct ChatMessageAvatarKey: EnvironmentKey {
-    static let defaultValue: ChatMessageAvatar? = nil
+    static let defaultValue: ChatMessageAuthorAvatar? = nil
 }
 
 private struct ChatHiddenToolCallNamesKey: EnvironmentKey {
@@ -274,7 +287,7 @@ extension EnvironmentValues {
         set { self[ChatUIStyleKey.self] = newValue }
     }
 
-    var chatMessageAvatar: ChatMessageAvatar? {
+    var chatMessageAvatar: ChatMessageAuthorAvatar? {
         get { self[ChatMessageAvatarKey.self] }
         set { self[ChatMessageAvatarKey.self] = newValue }
     }
@@ -295,6 +308,14 @@ extension View {
     ///
     /// Return `nil` for a role that should have none. Replies inside a thread never get one.
     public func chatMessageAvatar(_ avatar: @escaping ChatMessageAvatar) -> some View {
+        environment(\.chatMessageAvatar, { role, _ in avatar(role) })
+    }
+
+    /// Puts a view beside each top-level message's bubble, chosen by its role and author,
+    /// for conversations where several assistants reply.
+    ///
+    /// Return `nil` for a message that should have none. Replies inside a thread never get one.
+    public func chatMessageAuthorAvatar(_ avatar: @escaping ChatMessageAuthorAvatar) -> some View {
         environment(\.chatMessageAvatar, avatar)
     }
 
