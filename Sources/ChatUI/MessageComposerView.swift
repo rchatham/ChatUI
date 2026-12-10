@@ -472,13 +472,7 @@ extension MessageComposerView {
         var isMessageSending: Bool { sendState != .idle }
         var isComposerEditingDisabled: Bool { sendState == .establishing }
         /// Whether a submission now goes to ``pendingInput`` rather than starting a send.
-        ///
-        /// The host, not the composer, knows the response is waiting: a composer rebuilt while
-        /// the response runs (for example when its conversation gets an id on the first send)
-        /// is idle, yet what the person types still answers the open request.
-        var routesSubmissionToPendingInput: Bool {
-            pendingInput != nil && (sendState == .idle || sendState == .streaming)
-        }
+        var routesSubmissionToPendingInput: Bool { sendState == .streaming && pendingInput != nil }
 
         private let messageService: any ChatMessageService
         private var activeOperation: ChatSendOperation?
@@ -546,6 +540,21 @@ extension MessageComposerView {
             }
         }
 
+        /// Takes over a send still in flight on the composer this one replaces, as when a host
+        /// rebuilds its `ChatView` mid-response, so Stop and the busy state carry over.
+        /// The previous composer lets go of the send, so only this one reports how it ends.
+        func adoptSend(from previous: ViewModel) {
+            guard previous !== self, sendState == .idle,
+                  let operation = previous.activeOperation, previous.sendState != .idle
+            else { return }
+            let state = previous.sendState
+            previous.activeOperation = nil
+            previous.sendState = .idle
+            activeOperation = operation
+            sendState = state
+            Task { await monitor(operation) }
+        }
+
         func stopSending() {
             guard let activeOperation, sendState == .streaming else { return }
             sendState = .stopping
@@ -578,6 +587,8 @@ extension MessageComposerView {
             } catch is CancellationError {
                 // Stop is an expected terminal state; retain any partial response.
             } catch {
+                // A composer that handed the send to its replacement leaves the error to it.
+                guard activeOperation?.id == operation.id else { return }
                 let hasInlineFailure = operation.messageID.flatMap { messageID in
                     messageService.chatMessages.first(where: { $0.uuid == messageID })?.sendFailure
                 } != nil

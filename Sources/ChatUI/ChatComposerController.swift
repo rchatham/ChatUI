@@ -8,10 +8,9 @@ import SwiftUI
 
 /// A request from the response in flight for something the person types.
 ///
-/// While one is set on a ``ChatComposerController``, the composer offers Send, during a
-/// response too. Submitting hands the text to ``submit`` instead of starting a new send, and
-/// the response carries on. Set one only while a response is really waiting on the person,
-/// and clear it once it is answered.
+/// While one is set on a ``ChatComposerController``, the composer offers Send during a
+/// response. Submitting hands the text to ``submit`` instead of starting a new send, and
+/// the response carries on. Clear it once it is answered.
 public struct ChatPendingInput: Identifiable {
     /// Identifies the request, so a host can tell one from the next.
     public let id: String
@@ -32,6 +31,10 @@ public struct ChatPendingInput: Identifiable {
 ///
 /// Create one, hand it to ``ChatView``, and keep it for as long as you show that chat. Without
 /// one, ``ChatView`` behaves as it always has.
+///
+/// Keeping one across rebuilds of the `ChatView` (for example `.id(conversationID)` changing
+/// when a new conversation gets its id on the first send) also keeps the send in flight: the
+/// new composer takes it over, with its Stop button and busy state.
 @MainActor
 public final class ChatComposerController: ObservableObject {
     /// Whether a send is establishing, streaming or stopping.
@@ -58,9 +61,13 @@ public final class ChatComposerController: ObservableObject {
         composer?.startSending(text) != nil
     }
 
-    /// Binds this controller to the composer a ``ChatView`` shows.
+    /// Binds this controller to the composer a ``ChatView`` shows. A send still in flight on
+    /// the composer it replaces moves to the new one.
     func attach(_ composer: MessageComposerView.ViewModel) {
         guard self.composer !== composer else { return }
+        if let previous = self.composer {
+            composer.adoptSend(from: previous)
+        }
         self.composer = composer
         composer.pendingInput = pendingInput
         sendStateObservation = composer.$sendState

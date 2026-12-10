@@ -254,10 +254,8 @@ import Testing
             answers.append($0)
         }
         #expect(composer.pendingInput?.id == "ask-1", "The controller forwards requests to the composer")
-        #expect(composer.routesSubmissionToPendingInput,
-                "A composer rebuilt mid-response is idle, but the host knows the response waits")
-        #expect(composer.submitPendingInput("answered while idle"))
-        #expect(service.sentMessages.isEmpty)
+        #expect(!composer.routesSubmissionToPendingInput, "Only a response in flight can be waiting")
+        #expect(!composer.submitPendingInput("nothing is waiting"))
 
         let send = try #require(composer.startSending("question please"))
         #expect(!composer.routesSubmissionToPendingInput, "Nothing is answered while a send establishes")
@@ -267,17 +265,64 @@ import Testing
         #expect(composer.routesSubmissionToPendingInput)
         #expect(!composer.submitPendingInput("  "))
         #expect(composer.submitPendingInput("my own answer"))
-        #expect(answers == ["answered while idle", "my own answer"])
+        #expect(answers == ["my own answer"])
         #expect(service.sentMessages == ["question please"], "Answering does not start a new send")
         #expect(composer.sendState == .streaming)
 
         controller.pendingInput = nil
         #expect(!composer.routesSubmissionToPendingInput)
         #expect(!composer.submitPendingInput("too late"))
-        #expect(answers == ["answered while idle", "my own answer"])
+        #expect(answers == ["my own answer"])
 
         service.finishCurrent()
         await send.value
+    }
+
+    @Test func aRebuiltComposerTakesOverTheSendInFlight() async throws {
+        let service = LifecycleMessageService()
+        let controller = ChatComposerController()
+        let first = MessageComposerView.ViewModel(messageService: service)
+        controller.attach(first)
+        let send = try #require(first.startSending("first prompt of a new chat"))
+        service.establishCurrent()
+        try await waitUntil { first.sendState == .streaming }
+
+        // The host rebuilds ChatView mid-response: a new composer, attached to the same controller.
+        let rebuilt = MessageComposerView.ViewModel(messageService: service)
+        var answers: [String] = []
+        controller.pendingInput = ChatPendingInput(id: "ask") { answers.append($0) }
+        controller.attach(rebuilt)
+        #expect(rebuilt.sendState == .streaming, "Stop shows on the rebuilt composer")
+        #expect(first.sendState == .idle)
+        try await waitUntil { controller.isSending }
+        #expect(rebuilt.submitPendingInput("typed into the rebuilt composer"))
+        #expect(answers == ["typed into the rebuilt composer"])
+        #expect(controller.send("overlapping") == false, "No second send while the first runs")
+
+        rebuilt.stopSending()
+        #expect(service.chatMessages.first?.wasResponseStopped == true)
+        await send.value
+        try await waitUntil { rebuilt.sendState == .idle && !controller.isSending }
+        #expect(!rebuilt.showAlert && !first.showAlert)
+    }
+
+    @Test func aRebuiltComposerReportsAFailureOnce() async throws {
+        let service = LifecycleMessageService()
+        let controller = ChatComposerController()
+        let first = MessageComposerView.ViewModel(messageService: service)
+        controller.attach(first)
+        let send = try #require(first.startSending("will fail"))
+        service.establishCurrent()
+        try await waitUntil { first.sendState == .streaming }
+        let rebuilt = MessageComposerView.ViewModel(messageService: service)
+        controller.attach(rebuilt)
+
+        service.failCurrentWithoutInlineFailure(message: "Network lost")
+        await send.value
+        try await waitUntil { rebuilt.showAlert }
+        #expect(rebuilt.alertInfo?.title == "Network lost")
+        #expect(!first.showAlert, "The composer that handed the send over stays quiet")
+        #expect(service.handledErrors == 1)
     }
 
     @Test func aRequestSetBeforeAttachingReachesTheComposer() {
@@ -393,8 +438,15 @@ private final class LifecycleMessageService: ChatMessageService, @unchecked Send
         completion.fail(LifecycleTestError.failed(message))
     }
 
+    private(set) var handledErrors = 0
+
     func handleError(error: any Error) -> ChatAlertInfo? {
-        ChatAlertInfo(title: error.localizedDescription)
+        handledErrors += 1
+        return ChatAlertInfo(title: error.localizedDescription)
+    }
+
+    func failCurrentWithoutInlineFailure(message: String) {
+        completion.fail(LifecycleTestError.failed(message))
     }
 
     func markResponseStopped(messageID: UUID) {
