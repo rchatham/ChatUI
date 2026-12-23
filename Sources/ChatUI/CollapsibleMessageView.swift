@@ -12,22 +12,39 @@ import SwiftUI
 struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
     @ObservedObject var message: Message
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.chatUIStyle) private var style
+    @Environment(\.chatMessageAvatar) private var avatar
+    @Environment(\.chatHiddenToolCallNames) private var hiddenToolCallNames
     @State private var isExpanded = false
+    /// A reply inside a thread. It is already indented under its parent, so it gets no avatar.
+    private let isNested: Bool
     @Binding var parentIsExpanded: Bool?
     @Binding var expandedToolCallRoute: ToolCallExpansionRoute?
 
     init(
         message: Message,
         parentIsExpanded: Binding<Bool?>,
-        expandedToolCallRoute: Binding<ToolCallExpansionRoute?> = .constant(nil)
+        expandedToolCallRoute: Binding<ToolCallExpansionRoute?> = .constant(nil),
+        isNested: Bool = false
     ) {
         self.message = message
+        self.isNested = isNested
         self._parentIsExpanded = parentIsExpanded
         self._expandedToolCallRoute = expandedToolCallRoute
     }
 
     var isHidden: Bool {
-        !hasText && message.toolCalls.isEmpty && message.childChatMessages.isEmpty
+        !hasText && visibleToolCalls.isEmpty && message.childChatMessages.isEmpty
+    }
+
+    /// The calls this hierarchy shows; hosts can hide calls they render themselves.
+    private var visibleToolCalls: [ChatToolCall] {
+        Self.visibleToolCalls(message.toolCalls, hiding: hiddenToolCallNames)
+    }
+
+    static func visibleToolCalls(_ calls: [ChatToolCall], hiding names: Set<String>) -> [ChatToolCall] {
+        guard !names.isEmpty else { return calls }
+        return calls.filter { !names.contains($0.name) }
     }
 
     private var hasText: Bool {
@@ -47,9 +64,9 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
                     messageBubble
                 }
 
-                if !message.toolCalls.isEmpty {
+                if !visibleToolCalls.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { index, toolCall in
+                        ForEach(Array(visibleToolCalls.enumerated()), id: \.offset) { index, toolCall in
                             ToolCallView(
                                 toolCall: toolCall,
                                 route: ToolCallExpansionRoute(
@@ -92,8 +109,11 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
     }
 
     var messageView: some View {
-        HStack {
-            if message.isUser { Spacer() }
+        let bubble = style.bubble(for: message.chatMessageRole)
+        let avatarView = isNested ? nil : avatar?(message.chatMessageRole)
+        return HStack(alignment: avatarView == nil ? .center : .bottom) {
+            if message.isUser { Spacer(minLength: bubble.minimumOppositeSpacing) }
+            if !message.isUser, let avatarView { avatarView }
             VStack(alignment: .leading) {
                 HStack {
                     if !message.childChatMessages.isEmpty {
@@ -103,15 +123,16 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
                     }
                     if let text = message.text, !text.isEmpty {
                         Text(text)
-                            .font(.system(size: 16))
+                            .font(bubble.font)
                             .foregroundColor(messageColor)
                     }
                 }
-                .padding(10)
+                .padding(bubble.padding)
                 .background(backgroundColor)
-                .cornerRadius(10)
+                .chatBubbleShape(bubble, colorScheme: colorScheme)
             }
-            if message.isAssistant { Spacer() }
+            if message.isUser, let avatarView { avatarView }
+            if message.isAssistant { Spacer(minLength: bubble.minimumOppositeSpacing) }
         }
     }
 
@@ -124,7 +145,8 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
                 CollapsibleMessageView(
                     message: childMessage,
                     parentIsExpanded: binding,
-                    expandedToolCallRoute: $expandedToolCallRoute
+                    expandedToolCallRoute: $expandedToolCallRoute,
+                    isNested: true
                 )
                 .padding(.leading, 16)
             }
@@ -155,22 +177,10 @@ struct CollapsibleMessageView<Message: ChatMessageInfo>: View {
     }
 
     private var messageColor: Color {
-        if message.isAgentEvent {
-            return .secondary
-        }
-        return message.isUser ? 
-            (colorScheme == .dark ? .white : .black) : 
-            .white
+        style.bubble(for: message.chatMessageRole).foreground.resolve(in: colorScheme)
     }
-    
+
     private var backgroundColor: Color {
-        if message.isAgentEvent {
-            return colorScheme == .dark ? 
-                Color.gray.opacity(0.3) : 
-                Color.gray.opacity(0.1)
-        }
-        return message.isUser ? 
-            (colorScheme == .dark ? Color.gray.opacity(0.5) : .gray.opacity(0.2)) : 
-            .blue
+        style.bubble(for: message.chatMessageRole).background.resolve(in: colorScheme)
     }
 }

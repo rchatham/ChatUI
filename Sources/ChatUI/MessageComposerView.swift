@@ -35,6 +35,7 @@ struct MessageComposerView: View {
     @ObservedObject var viewModel: ViewModel
     @FocusState var promptTextFieldIsActive: Bool
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.chatUIStyle) private var style
 
     // Local UI state (not duplicating handler state)
     @State private var localInput: String = "" // Local state for TextField to bypass binding issues
@@ -54,7 +55,9 @@ struct MessageComposerView: View {
             }
 
             VStack(spacing: 0) {
-                Divider()
+                if style.composer.showsTopDivider {
+                    Divider()
+                }
                 HStack(spacing: 12) {
                 // Keep the microphone in its configured position. While responding,
                 // a right-side microphone yields its space to Stop rather than moving.
@@ -66,7 +69,12 @@ struct MessageComposerView: View {
 
                 textInputField
 
-                if viewModel.sendState == .streaming {
+                if viewModel.routesSubmissionToPendingInput, hasDraft {
+                    // The response is waiting on the person: what they type answers it.
+                    sendButton
+                        .padding(.trailing, 4)
+                        .transition(.opacity)
+                } else if viewModel.sendState == .streaming {
                     operationButton
                         .padding(.trailing, 4)
                         .transition(.opacity)
@@ -92,13 +100,14 @@ struct MessageComposerView: View {
                 }
             }
             .padding(8)
-            .background(inputBackgroundColor)
-            .clipShape(RoundedRectangle(cornerRadius: 30))
-            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
-            .overlay {
-                RoundedRectangle(cornerRadius: 30)
-                    .stroke(isRecording ? Color.red.opacity(0.8) : (colorScheme == .dark ? .white.opacity(0.6) : .black.opacity(0.3)), lineWidth: isRecording ? 2 : 1)
-            }
+            .chatComposerBackground(style.composer, colorScheme: colorScheme)
+            .chatComposerStroke(
+                style.composer,
+                color: isRecording
+                    ? Color.red.opacity(0.8)
+                    : (style.composer.stroke?.resolve(in: colorScheme) ?? .clear),
+                lineWidth: isRecording ? 2 : style.composer.strokeWidth
+            )
             .padding(8)
             }
         }
@@ -172,7 +181,7 @@ struct MessageComposerView: View {
     }
 
     var textInputField: some View {
-        TextField("Enter your prompt", text: editableInput, axis: .vertical)
+        TextField(viewModel.pendingInput?.placeholder ?? style.composer.placeholder, text: editableInput, axis: .vertical)
             .id(textFieldId) // Force TextField recreation when id changes to sync with binding
             .accessibilityIdentifier("chat.promptInput")
             .textFieldStyle(.plain)
@@ -185,6 +194,10 @@ struct MessageComposerView: View {
             .disabled(viewModel.voiceInputHandler?.isProcessing == true)
             .onChange(of: localInput) { _, newValue in
                 viewModel.input = newValue  // Sync local → viewModel
+            }
+            .onChange(of: promptTextFieldIsActive) { _, isActive in
+                // Mirror focus so views above the composer can react to it.
+                viewModel.isInputFocused = isActive
             }
     }
 
@@ -200,9 +213,11 @@ struct MessageComposerView: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Image(systemName: "stop.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(.accentColor)
+                composerGlyph(
+                    round: "stop.circle.fill",
+                    stepped: "stop.fill",
+                    tint: style.composer.stopTint ?? .accentColor
+                )
             }
         }
         .accessibilityIdentifier("chat.stopButton")
@@ -211,22 +226,48 @@ struct MessageComposerView: View {
         .disabled(viewModel.sendState == .stopping)
     }
 
+    /// Send or Stop: the system's filled circle, or, when the field has stepped
+    /// corners, a stepped tile of the same size with the bare symbol on it.
+    @ViewBuilder
+    private func composerGlyph(round: String, stepped: String, tint: Color) -> some View {
+        if case .stepped(let steps, let size) = style.composer.cornerStyle {
+            let tile = SteppedRectangle(steps: steps, stepSize: size)
+            Image(systemName: stepped)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundColor(style.composer.stroke?.resolve(in: colorScheme) ?? .white)
+                .frame(width: 28, height: 28)
+                .background(tint, in: tile)
+                .overlay {
+                    if let stroke = style.composer.stroke {
+                        tile.strokeBorder(stroke.resolve(in: colorScheme), lineWidth: style.composer.strokeWidth)
+                    }
+                }
+        } else {
+            Image(systemName: round)
+                .font(.system(size: 24))
+                .foregroundColor(tint)
+        }
+    }
+
     var sendButton: some View {
         Button(action: submitButtonTapped) {
-            Image(systemName: viewModel.showAlert ? "exclamationmark.triangle.fill" : "arrow.up.circle.fill")
-                .font(.system(size: 24))
-                .foregroundColor(
-                    localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? .gray.opacity(0.5)
-                    : viewModel.showAlert ? .orange : .accentColor
-                )
+            let tint: Color = !hasDraft
+                ? style.composer.sendDisabledTint
+                : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
+            if viewModel.showAlert {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(tint)
+            } else {
+                composerGlyph(round: "arrow.up.circle.fill", stepped: "arrow.up", tint: tint)
+            }
         }
         .accessibilityIdentifier("chat.sendButton")
         .buttonStyle(BorderlessButtonStyle())
         .accessibilityLabel("Send")
         .disabled(
-            viewModel.isMessageSending ||
-            localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            (viewModel.isMessageSending && !viewModel.routesSubmissionToPendingInput) ||
+            !hasDraft
         )
     }
 
@@ -297,18 +338,6 @@ struct MessageComposerView: View {
                 return
             }
         }
-    }
-
-    private var inputBackgroundColor: Color {
-#if os(iOS)
-        return colorScheme == .dark
-        ? Color.black.opacity(0.3)
-        : Color.white.opacity(0.9)
-#else
-        return colorScheme == .dark
-        ? Color.black.opacity(0.3)
-        : Color.black.opacity(0.15)
-#endif
     }
 
     private var popupBackgroundColor: Color {
@@ -420,8 +449,19 @@ struct MessageComposerView: View {
         }
     }
 
+    private var hasDraft: Bool {
+        !localInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func submitButtonTapped() {
         let sentText = localInput
+        if viewModel.routesSubmissionToPendingInput {
+            if viewModel.submitPendingInput(sentText) {
+                localInput = ""
+                viewModel.input = ""
+            }
+            return
+        }
         guard !viewModel.isMessageSending,
               !sentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
@@ -449,9 +489,16 @@ extension MessageComposerView {
         @Published var alertInfo: ChatAlertInfo?
         @Published var showError: Bool = false
         @Published private(set) var sendState: SendState = .idle
+        /// Whether the prompt field has keyboard focus. Mirrored from the view's `FocusState`.
+        @Published var isInputFocused: Bool = false
+
+        /// Set by the host while the response in flight waits on typed input.
+        @Published var pendingInput: ChatPendingInput?
 
         var isMessageSending: Bool { sendState != .idle }
         var isComposerEditingDisabled: Bool { sendState == .establishing }
+        /// Whether a submission now goes to ``pendingInput`` rather than starting a send.
+        var routesSubmissionToPendingInput: Bool { sendState == .streaming && pendingInput != nil }
 
         private let messageService: any ChatMessageService
         private var activeOperation: ChatSendOperation?
@@ -496,6 +543,19 @@ extension MessageComposerView {
             return Task { await monitor(operation) }
         }
 
+        /// Hands `text` to the open ``pendingInput``.
+        ///
+        /// - Returns: `false` when no request is open or the text is blank.
+        @discardableResult
+        func submitPendingInput(_ text: String) -> Bool {
+            guard routesSubmissionToPendingInput,
+                  let pendingInput,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return false }
+            pendingInput.submit(text)
+            return true
+        }
+
         func retry(messageID: UUID) async {
             guard sendState == .idle else { return }
             do {
@@ -504,6 +564,21 @@ extension MessageComposerView {
             } catch {
                 handleError(error)
             }
+        }
+
+        /// Takes over a send still in flight on the composer this one replaces, as when a host
+        /// rebuilds its `ChatView` mid-response, so Stop and the busy state carry over.
+        /// The previous composer lets go of the send, so only this one reports how it ends.
+        func adoptSend(from previous: ViewModel) {
+            guard previous !== self, sendState == .idle,
+                  let operation = previous.activeOperation, previous.sendState != .idle
+            else { return }
+            let state = previous.sendState
+            previous.activeOperation = nil
+            previous.sendState = .idle
+            activeOperation = operation
+            sendState = state
+            Task { await monitor(operation) }
         }
 
         func stopSending() {
@@ -538,6 +613,8 @@ extension MessageComposerView {
             } catch is CancellationError {
                 // Stop is an expected terminal state; retain any partial response.
             } catch {
+                // A composer that handed the send to its replacement leaves the error to it.
+                guard activeOperation?.id == operation.id else { return }
                 let hasInlineFailure = operation.messageID.flatMap { messageID in
                     messageService.chatMessages.first(where: { $0.uuid == messageID })?.sendFailure
                 } != nil
