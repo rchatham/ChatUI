@@ -101,15 +101,13 @@ struct MessageComposerView: View {
             }
             .padding(8)
             .chatComposerBackground(style.composer, colorScheme: colorScheme)
-            .overlay {
-                RoundedRectangle(cornerRadius: style.composer.cornerRadius)
-                    .stroke(
-                        isRecording
-                            ? Color.red.opacity(0.8)
-                            : (style.composer.stroke?.resolve(in: colorScheme) ?? .clear),
-                        lineWidth: isRecording ? 2 : style.composer.strokeWidth
-                    )
-            }
+            .chatComposerStroke(
+                style.composer,
+                color: isRecording
+                    ? Color.red.opacity(0.8)
+                    : (style.composer.stroke?.resolve(in: colorScheme) ?? .clear),
+                lineWidth: isRecording ? 2 : style.composer.strokeWidth
+            )
             .padding(8)
             }
         }
@@ -215,9 +213,11 @@ struct MessageComposerView: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Image(systemName: "stop.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(style.composer.stopTint ?? .accentColor)
+                composerGlyph(
+                    round: "stop.circle.fill",
+                    stepped: "stop.fill",
+                    tint: style.composer.stopTint ?? .accentColor
+                )
             }
         }
         .accessibilityIdentifier("chat.stopButton")
@@ -226,15 +226,41 @@ struct MessageComposerView: View {
         .disabled(viewModel.sendState == .stopping)
     }
 
+    /// Send or Stop: the system's filled circle, or, when the field has stepped
+    /// corners, a stepped tile of the same size with the bare symbol on it.
+    @ViewBuilder
+    private func composerGlyph(round: String, stepped: String, tint: Color) -> some View {
+        if case .stepped(let steps, let size) = style.composer.cornerStyle {
+            let tile = SteppedRectangle(steps: steps, stepSize: size)
+            Image(systemName: stepped)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundColor(style.composer.stroke?.resolve(in: colorScheme) ?? .white)
+                .frame(width: 28, height: 28)
+                .background(tint, in: tile)
+                .overlay {
+                    if let stroke = style.composer.stroke {
+                        tile.strokeBorder(stroke.resolve(in: colorScheme), lineWidth: style.composer.strokeWidth)
+                    }
+                }
+        } else {
+            Image(systemName: round)
+                .font(.system(size: 24))
+                .foregroundColor(tint)
+        }
+    }
+
     var sendButton: some View {
         Button(action: submitButtonTapped) {
-            Image(systemName: viewModel.showAlert ? "exclamationmark.triangle.fill" : "arrow.up.circle.fill")
-                .font(.system(size: 24))
-                .foregroundColor(
-                    !hasDraft
-                    ? style.composer.sendDisabledTint
-                    : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
-                )
+            let tint: Color = !hasDraft
+                ? style.composer.sendDisabledTint
+                : viewModel.showAlert ? .orange : (style.composer.sendTint ?? .accentColor)
+            if viewModel.showAlert {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(tint)
+            } else {
+                composerGlyph(round: "arrow.up.circle.fill", stepped: "arrow.up", tint: tint)
+            }
         }
         .accessibilityIdentifier("chat.sendButton")
         .buttonStyle(BorderlessButtonStyle())

@@ -86,7 +86,105 @@ struct ChatUIStyleTests {
         #expect(style.bubble(for: reply.chatMessageRole) == style.assistant)
     }
 
+    @Test func defaultsDrawRoundedCornersAndNoHardShadow() {
+        let style = ChatUIStyle.default
+        for bubble in [style.user, style.assistant, style.agentEvent] {
+            #expect(bubble.cornerStyle == .rounded)
+            #expect(bubble.hardShadow == nil)
+        }
+        #expect(style.composer.cornerStyle == .rounded)
+        #expect(style.composer.hardShadow == nil)
+        // A style built without naming the new parts gets the same defaults.
+        let plain = ChatUIStyle.Bubble(foreground: AdaptiveColor(.black), background: AdaptiveColor(.white))
+        #expect(plain.cornerStyle == .rounded)
+        #expect(plain.hardShadow == nil)
+        #expect(ChatUIStyle.Composer().cornerStyle == .rounded)
+        #expect(ChatUIStyle.Composer().hardShadow == nil)
+    }
+
+    @Test func hardShadowFallsStraightDownByDefault() {
+        let shadow = ChatUIStyle.HardShadow(color: AdaptiveColor(.black))
+        #expect(shadow.offset == CGSize(width: 0, height: 4))
+    }
+
+    @Test func steppedRectangleCutsEachCornerInSquareSteps() {
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 40)
+        let path = SteppedRectangle(steps: 2, stepSize: 3).path(in: rect)
+        // The shape keeps the full width and height, and loses a 6-point corner.
+        #expect(path.boundingRect == rect)
+        #expect(!path.contains(CGPoint(x: 1, y: 1)))
+        #expect(!path.contains(CGPoint(x: 4, y: 2)))
+        #expect(!path.contains(CGPoint(x: 2, y: 4)))
+        #expect(path.contains(CGPoint(x: 4, y: 4)))
+        #expect(path.contains(CGPoint(x: 7, y: 1)))
+        #expect(path.contains(CGPoint(x: 1, y: 7)))
+        #expect(!path.contains(CGPoint(x: 99, y: 39)))
+        #expect(path.contains(CGPoint(x: 50, y: 20)))
+    }
+
+    @Test func steppedRectangleNeverCutsPastHalfTheShorterSide() {
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 8)
+        let path = SteppedRectangle(steps: 2, stepSize: 3).path(in: rect)
+        #expect(path.boundingRect == rect)
+        #expect(path.contains(CGPoint(x: 50, y: 4)))
+        // No steps, or no size, is a plain rectangle.
+        #expect(SteppedRectangle(steps: 0, stepSize: 3).path(in: rect).contains(CGPoint(x: 0.5, y: 0.5)))
+    }
+
     // MARK: - Renders for review
+
+    @Test func renderSteppedStyleLight() throws {
+        try StyleSnapshot.render(steppedChat, name: "stepped-light", colorScheme: .light)
+    }
+
+    @Test func renderSteppedStyleDark() throws {
+        try StyleSnapshot.render(steppedChat, name: "stepped-dark", colorScheme: .dark)
+    }
+
+    /// The sample chat with stepped corners, an outline and a hard shadow on every
+    /// bubble and on the composer.
+    private var steppedChat: some View {
+        let ink = AdaptiveColor(light: Color(white: 0.1), dark: Color(white: 0.04))
+        let corners = ChatUIStyle.CornerStyle.stepped(steps: 2, size: 3)
+        let shadow = ChatUIStyle.HardShadow(color: ink)
+
+        var style = ChatUIStyle.default
+        style.user = .init(
+            foreground: AdaptiveColor(Color(white: 0.1)),
+            background: AdaptiveColor(.yellow),
+            border: ink,
+            borderWidth: 3,
+            padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14),
+            cornerStyle: corners,
+            hardShadow: shadow
+        )
+        style.assistant = .init(
+            foreground: AdaptiveColor(light: Color(white: 0.1), dark: .white),
+            background: AdaptiveColor(light: .white, dark: Color(white: 0.25)),
+            border: ink,
+            borderWidth: 3,
+            padding: EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14),
+            cornerStyle: corners,
+            hardShadow: shadow
+        )
+        style.agentEvent = .init(
+            foreground: AdaptiveColor(Color(white: 0.1)),
+            background: AdaptiveColor(.mint),
+            border: ink,
+            borderWidth: 3,
+            cornerStyle: corners,
+            hardShadow: shadow
+        )
+        style.transcript.messageSpacing = 12
+        style.composer.background = .color(AdaptiveColor(light: .white, dark: Color(white: 0.25)))
+        style.composer.stroke = ink
+        style.composer.strokeWidth = 3
+        style.composer.sendTint = .pink
+        style.composer.sendDisabledTint = .pink
+        style.composer.cornerStyle = corners
+        style.composer.hardShadow = shadow
+        return StyleSnapshot.sampleChat().chatUIStyle(style)
+    }
 
     @Test func renderCustomStyleLight() throws {
         try StyleSnapshot.render(customChat, name: "custom-light", colorScheme: .light)

@@ -121,6 +121,26 @@ extension ChatUIStyle {
         }
     }
 
+    /// How the corners of a bubble or of the composer are cut.
+    public enum CornerStyle: Equatable, Sendable {
+        /// Smooth arcs, from the shape's corner radii. The default.
+        case rounded
+        /// Square steps, like pixel art: `steps` steps of `size` points each. The
+        /// corner radii are not used.
+        case stepped(steps: Int, size: CGFloat)
+    }
+
+    /// A solid copy of the shape behind it, moved by `offset` and not blurred.
+    public struct HardShadow: Equatable, Sendable {
+        public var color: AdaptiveColor
+        public var offset: CGSize
+
+        public init(color: AdaptiveColor, offset: CGSize = CGSize(width: 0, height: 4)) {
+            self.color = color
+            self.offset = offset
+        }
+    }
+
     public struct Bubble: Equatable, Sendable {
         public var foreground: AdaptiveColor
         public var background: AdaptiveColor
@@ -133,6 +153,10 @@ extension ChatUIStyle {
         /// The least space kept free on the side the bubble does not hug. `nil` keeps
         /// the system's default spacer length.
         public var minimumOppositeSpacing: CGFloat?
+        /// How the corners are cut. `.rounded` uses `cornerRadii`.
+        public var cornerStyle: CornerStyle
+        /// A solid shadow behind the bubble. `nil` draws none.
+        public var hardShadow: HardShadow?
 
         public init(
             foreground: AdaptiveColor,
@@ -142,7 +166,9 @@ extension ChatUIStyle {
             font: Font = .system(size: 16),
             padding: EdgeInsets = EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10),
             cornerRadii: CornerRadii = CornerRadii(10),
-            minimumOppositeSpacing: CGFloat? = nil
+            minimumOppositeSpacing: CGFloat? = nil,
+            cornerStyle: CornerStyle = .rounded,
+            hardShadow: HardShadow? = nil
         ) {
             self.foreground = foreground
             self.background = background
@@ -152,6 +178,8 @@ extension ChatUIStyle {
             self.padding = padding
             self.cornerRadii = cornerRadii
             self.minimumOppositeSpacing = minimumOppositeSpacing
+            self.cornerStyle = cornerStyle
+            self.hardShadow = hardShadow
         }
 
         public static let defaultUser = Bubble(
@@ -205,6 +233,11 @@ extension ChatUIStyle {
         public var sendDisabledTint: Color
         /// The Stop button. `nil` uses the accent color.
         public var stopTint: Color?
+        /// How the field's corners are cut. `.rounded` uses `cornerRadius`. With
+        /// `.stepped`, Send and Stop are drawn as stepped tiles to match.
+        public var cornerStyle: CornerStyle
+        /// A solid shadow behind the field, in place of the soft one. `nil` keeps the soft one.
+        public var hardShadow: HardShadow?
 
         public init(
             placeholder: String = "Enter your prompt",
@@ -215,7 +248,9 @@ extension ChatUIStyle {
             showsTopDivider: Bool = true,
             sendTint: Color? = nil,
             sendDisabledTint: Color = .gray.opacity(0.5),
-            stopTint: Color? = nil
+            stopTint: Color? = nil,
+            cornerStyle: CornerStyle = .rounded,
+            hardShadow: HardShadow? = nil
         ) {
             self.placeholder = placeholder
             self.cornerRadius = cornerRadius
@@ -226,6 +261,8 @@ extension ChatUIStyle {
             self.sendTint = sendTint
             self.sendDisabledTint = sendDisabledTint
             self.stopTint = stopTint
+            self.cornerStyle = cornerStyle
+            self.hardShadow = hardShadow
         }
 
         public static var defaultBackgroundColor: AdaptiveColor {
@@ -307,13 +344,83 @@ extension View {
 
 // MARK: - Drawing
 
+/// A rectangle whose corners are cut in square steps.
+///
+/// With two steps of three points, each corner loses a 6-point square, taken away
+/// as a 2×2 staircase. Insetting moves every edge in, so `strokeBorder` stays inside.
+public struct SteppedRectangle: InsettableShape {
+    public var steps: Int
+    public var stepSize: CGFloat
+    var inset: CGFloat = 0
+
+    public init(steps: Int, stepSize: CGFloat) {
+        self.steps = max(0, steps)
+        self.stepSize = max(0, stepSize)
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let rect = rect.insetBy(dx: inset, dy: inset)
+        // Never cut away more than half of the shorter side.
+        let limit = min(rect.width, rect.height) / 2
+        let count = CGFloat(steps)
+        let step = count > 0 ? min(stepSize, limit / count) : 0
+        guard step > 0, rect.width > 0, rect.height > 0 else { return Path(rect) }
+        let cut = step * count
+        var path = Path()
+        // Top edge, then each corner's staircase, clockwise.
+        path.move(to: CGPoint(x: rect.minX + cut, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.minY))
+        for index in 1...steps {
+            let k = CGFloat(index)
+            path.addLine(to: CGPoint(x: rect.maxX - cut + step * (k - 1), y: rect.minY + step * k))
+            path.addLine(to: CGPoint(x: rect.maxX - cut + step * k, y: rect.minY + step * k))
+        }
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cut))
+        for index in 1...steps {
+            let k = CGFloat(index)
+            path.addLine(to: CGPoint(x: rect.maxX - step * k, y: rect.maxY - cut + step * (k - 1)))
+            path.addLine(to: CGPoint(x: rect.maxX - step * k, y: rect.maxY - cut + step * k))
+        }
+        path.addLine(to: CGPoint(x: rect.minX + cut, y: rect.maxY))
+        for index in 1...steps {
+            let k = CGFloat(index)
+            path.addLine(to: CGPoint(x: rect.minX + cut - step * (k - 1), y: rect.maxY - step * k))
+            path.addLine(to: CGPoint(x: rect.minX + cut - step * k, y: rect.maxY - step * k))
+        }
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cut))
+        for index in 1...steps {
+            let k = CGFloat(index)
+            path.addLine(to: CGPoint(x: rect.minX + step * k, y: rect.minY + cut - step * (k - 1)))
+            path.addLine(to: CGPoint(x: rect.minX + step * k, y: rect.minY + cut - step * k))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    public func inset(by amount: CGFloat) -> SteppedRectangle {
+        var shape = self
+        shape.inset += amount
+        return shape
+    }
+}
+
 extension View {
-    /// Clips to the bubble's corners and draws its border.
+    /// Clips to the bubble's corners and draws its border and hard shadow.
     ///
-    /// Matching corners take the path ChatUI has always used, so the default look does not move.
+    /// With the default corner style and no hard shadow this takes the path ChatUI
+    /// has always used, so the default look does not move.
     @ViewBuilder
     func chatBubbleShape(_ bubble: ChatUIStyle.Bubble, colorScheme: ColorScheme) -> some View {
-        if let radius = bubble.cornerRadii.uniform {
+        if case .stepped(let steps, let size) = bubble.cornerStyle {
+            let shape = SteppedRectangle(steps: steps, stepSize: size)
+            clipShape(shape)
+                .overlay {
+                    if let border = bubble.border {
+                        shape.strokeBorder(border.resolve(in: colorScheme), lineWidth: bubble.borderWidth)
+                    }
+                }
+                .chatHardShadow(bubble.hardShadow, shape: shape, colorScheme: colorScheme)
+        } else if let radius = bubble.cornerRadii.uniform {
             cornerRadius(radius)
                 .overlay {
                     if let border = bubble.border {
@@ -321,6 +428,7 @@ extension View {
                             .strokeBorder(border.resolve(in: colorScheme), lineWidth: bubble.borderWidth)
                     }
                 }
+                .chatHardShadow(bubble.hardShadow, shape: RoundedRectangle(cornerRadius: radius), colorScheme: colorScheme)
         } else {
             let shape = UnevenRoundedRectangle(
                 topLeadingRadius: bubble.cornerRadii.topLeading,
@@ -334,22 +442,56 @@ extension View {
                         shape.strokeBorder(border.resolve(in: colorScheme), lineWidth: bubble.borderWidth)
                     }
                 }
+                .chatHardShadow(bubble.hardShadow, shape: shape, colorScheme: colorScheme)
         }
     }
 
-    /// Draws the composer's field background, clipped to its rounded shape, with its shadow.
+    /// Draws a solid copy of `shape` behind the view, and leaves room for it so the
+    /// next row does not sit on the shadow. Without a shadow the view is unchanged.
+    @ViewBuilder
+    func chatHardShadow<S: Shape>(
+        _ shadow: ChatUIStyle.HardShadow?,
+        shape: S,
+        colorScheme: ColorScheme
+    ) -> some View {
+        if let shadow {
+            background {
+                shape
+                    .fill(shadow.color.resolve(in: colorScheme))
+                    .offset(shadow.offset)
+            }
+            .padding(.bottom, max(0, shadow.offset.height))
+            .padding(.trailing, max(0, shadow.offset.width))
+        } else {
+            self
+        }
+    }
+
+    /// Draws the composer's field background, clipped to its shape, with its shadow.
     @ViewBuilder
     func chatComposerBackground(_ composer: ChatUIStyle.Composer, colorScheme: ColorScheme) -> some View {
-        let shape = RoundedRectangle(cornerRadius: composer.cornerRadius)
+        if case .stepped(let steps, let size) = composer.cornerStyle {
+            chatComposerFill(composer, shape: SteppedRectangle(steps: steps, stepSize: size), colorScheme: colorScheme)
+        } else {
+            chatComposerFill(composer, shape: RoundedRectangle(cornerRadius: composer.cornerRadius), colorScheme: colorScheme)
+        }
+    }
+
+    @ViewBuilder
+    private func chatComposerFill<S: Shape>(
+        _ composer: ChatUIStyle.Composer,
+        shape: S,
+        colorScheme: ColorScheme
+    ) -> some View {
         switch composer.background {
         case .color(let color):
             background(color.resolve(in: colorScheme))
                 .clipShape(shape)
-                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .chatComposerShadow(composer.hardShadow, shape: shape, colorScheme: colorScheme)
         case .material:
             background(.regularMaterial)
                 .clipShape(shape)
-                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .chatComposerShadow(composer.hardShadow, shape: shape, colorScheme: colorScheme)
         case .glass:
             // Glass carries its own edge and shadow.
             if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
@@ -357,7 +499,37 @@ extension View {
             } else {
                 background(.regularMaterial)
                     .clipShape(shape)
-                    .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                    .chatComposerShadow(composer.hardShadow, shape: shape, colorScheme: colorScheme)
+            }
+        }
+    }
+
+    /// The field's soft shadow, or the style's hard one in its place.
+    @ViewBuilder
+    private func chatComposerShadow<S: Shape>(
+        _ shadow: ChatUIStyle.HardShadow?,
+        shape: S,
+        colorScheme: ColorScheme
+    ) -> some View {
+        if let shadow {
+            background {
+                shape
+                    .fill(shadow.color.resolve(in: colorScheme))
+                    .offset(shadow.offset)
+            }
+        } else {
+            self.shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        }
+    }
+
+    /// The outline of the composer's field, in its corner style.
+    @ViewBuilder
+    func chatComposerStroke(_ composer: ChatUIStyle.Composer, color: Color, lineWidth: CGFloat) -> some View {
+        overlay {
+            if case .stepped(let steps, let size) = composer.cornerStyle {
+                SteppedRectangle(steps: steps, stepSize: size).strokeBorder(color, lineWidth: lineWidth)
+            } else {
+                RoundedRectangle(cornerRadius: composer.cornerRadius).stroke(color, lineWidth: lineWidth)
             }
         }
     }
